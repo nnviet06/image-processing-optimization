@@ -1,189 +1,154 @@
-# IMAGE PROCESSING OPTIMIZATION
+<div align="center">
 
-High-performance image processing library demonstrating CPU optimization (SIMD, threading, cache-awareness) and GPU acceleration (CUDA) with intelligent scheduler for heterogeneous computing trade-offs.
+# image-processing-optimization
 
-**Focus:** Understanding when to use CPU vs GPU through layered optimization, benchmarking, and empirical validation.
+### An image filter optimized for CPU and GPU.
 
----
+![C++](https://img.shields.io/badge/C++-17-00599C?logo=cplusplus&logoColor=white)
+![CUDA](https://img.shields.io/badge/CUDA-13.0-76B900?logo=nvidia&logoColor=white)
+![OpenCV](https://img.shields.io/badge/OpenCV-4-5C3EE8?logo=opencv&logoColor=white)
+![CMake](https://img.shields.io/badge/CMake-3.10+-064F8C?logo=cmake&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-## Table of Contents
-- [Project Overview](#project-overview)
-- [Requirements](#requirements)
-- [Build & Run](#build--run)
-- [Repository Structure](#repository-structure)
-- [Key Findings](#key-findings)
-- [Known Issues](#known-issues-and-limitations)
-- [Future Work](#future-work)
+[Overview](#overview) · [Results](#results) · [Quick start](#quick-start) · [Features](#features) · [How it works](#how-it-works) · [Limits](#limits) · [Roadmap](#roadmap) · [Docs](#docs)
 
----
+</div>
 
-## Project Overview
+## Overview
 
-Three-phase optimization of Gaussian blur demonstrating progression from scalar CPU code to vectorized/threaded optimization to GPU acceleration with intelligent scheduling:
+Many image filters compute each new pixel from the pixels around it. On a 4K image that adds up to
+hundreds of millions of operations, but the pixels do not depend on each other, so the work can run in
+parallel.
 
-1. **Phase 1: CPU Optimization** — SIMD, threading, cache techniques
-2. **Phase 2: GPU Acceleration** — CUDA kernels, batch processing
-3. **Phase 3: Smart Scheduler** — Automated CPU/GPU selection via profiling
+This project implements one such filter in C++ and CUDA and compares common ways to speed it up: SIMD,
+multi-threading and cache tiling on the CPU, pinned memory and batching on the GPU. A scheduler then times
+the CPU and the GPU on a given image and runs the faster one.
 
-**Full benchmark results:** See [BENCHMARKS.md](data/benchmarks/BENCHMARKS.md)
+## Results
 
----
+Milliseconds per image, median and range of 5 runs. Speedup is against the plain C++ version.
 
-## Requirements
+| Version | 3840×2160 | Speedup | 3000×2000 | Speedup |
+|---|---|---|---|---|
+| Plain C++ | 184 (177–203) | 1.0x | 140 (137–142) | 1.0x |
+| AVX2 | 280 (267–287) | 0.7x | 202 (193–203) | 0.7x |
+| Multi-threaded | 78 (76–82) | 2.4x | 56 (55–61) | 2.5x |
+| Cache tiling | 197 (186–203) | 0.9x | 137 (129–143) | 1.0x |
+| **CUDA** | **15.7 (15.3–16.9)** | **11.7x** | **10.6 (10.4–11.3)** | **13.2x** |
+| CUDA, pinned memory | 25.8 (24.7–29.8) | 7.1x | 18.0 (17.6–18.8) | 7.8x |
+| CUDA, batch of 10 | 22.6 (22.2–27.0) | 8.2x | 15.8 (15.5–16.0) | 8.9x |
 
-### Hardware
-- **GPU (optional but recommended):** NVIDIA GPU with CUDA compute capability 8.0+ (tested on RTX 3050)
-- **CPU:** Multi-core processor (tested on 8-core CPU)
+- **The GPU wins on both images,** by about 5x over the best CPU version, with copies to and from the GPU included.
+- **AVX2 is slower than plain C++.** The compiler already optimizes the plain version well, while the AVX2 code loads its pixels one by one before each vector step.
+- **Cache tiling makes no clear difference,** and pinned memory is slower here, where every call allocates it again.
 
-### Software
-- **CMake** 3.10+
-- **C++ compiler** with C++17 support (g++, clang, MSVC)
-- **OpenCV** 4.0+ (for image I/O and display)
-- **CUDA Toolkit** 13.0+ (for GPU support, optional)
-- **Threads library** (for CPU multi-threading)
+All versions give the same image as plain C++, except for at most 0.002% of pixels that are off by one gray level.
 
-### Build Dependencies
+Measured on a laptop with an i7-11800H (8 cores, 16 threads) and an RTX 3050, on Ubuntu 24.04 in WSL2,
+with a 15×15 Gaussian blur on grayscale images.
+
+## Quick start
+
+Needs an NVIDIA GPU with compute capability 8.6 or higher (RTX 30 series and later) and the
+[CUDA Toolkit](https://developer.nvidia.com/cuda-downloads) 13.0+. On Windows, run the same commands in
+Ubuntu on WSL2.
+
 ```bash
-# Ubuntu/Debian
-sudo apt install cmake ninja-build libopencv-dev
+# 1. install the build tools and OpenCV
+sudo apt install g++ cmake ninja-build libopencv-dev
+export PATH=/usr/local/cuda/bin:$PATH
 
-# CUDA (optional, for GPU support)
-# Download from https://developer.nvidia.com/cuda-downloads
+# 2. build
+cmake -G Ninja -B build .
+ninja -C build
+
+# 3. time the CPU and the GPU, then blur with the faster one
+./build/gaussian_scheduler data/test1.png
 ```
 
----
+It prints both times and the choice, and saves the result as `output_scheduler.png`.
 
-## Build & Run
+<details>
+<summary><b>Run one version</b></summary>
 
-### 1. Configure
-```bash
-mkdir build
-cd build
-cmake -G Ninja ..
+Each program takes an image, prints its average time and saves the result in the current folder.
+
+| Program | Version |
+|---|---|
+| `gaussian_naive` | plain C++ |
+| `gaussian_simd` | AVX2 |
+| `gaussian_threaded` | multi-threaded |
+| `gaussian_cache_aware` | cache tiling |
+| `gaussian_gpu_kernel` | CUDA |
+| `gaussian_gpu_optimized` | CUDA with pinned memory and a stream |
+| `gaussian_gpu_batch` | CUDA, 10 copies of the image at once |
+
+</details>
+
+## Features
+
+- **Plain C++.** One thread, no manual tuning. The baseline for every comparison.
+- **AVX2.** Handles 8 pixels per step with vector instructions and fused multiply-add.
+- **Multi-threading.** Splits the rows evenly over all hardware threads.
+- **Cache tiling.** Works through the image in 64×64 tiles to keep data in the CPU cache.
+- **CUDA.** One GPU thread per pixel, with a kernel for each pass.
+- **Pinned memory.** Copies through page-locked memory on a CUDA stream.
+- **Batching.** Sends 10 images to the GPU in one transfer and reports images per second.
+- **Scheduler.** Runs the multi-threaded and the CUDA version three times each on the given image, then uses the faster one.
+
+## How it works
+
+A 2D Gaussian blur can be split into a horizontal and a vertical pass, so each pixel needs 15 + 15
+multiplications instead of 15 × 15. Every version runs these two passes.
+
+```mermaid
+flowchart LR
+    I(["Grayscale image"]) --> P["Time both,<br/>3 runs each"]
+    P -->|"CPU faster"| C["Multi-threaded"]
+    P -->|"GPU faster"| G["CUDA"]
+    C --> H["Horizontal pass"]
+    G --> H
+    H --> V["Vertical pass"] --> O(["Blurred image"])
 ```
 
-### 2. Build
-```bash
-ninja
+<details>
+<summary><b>Repository map</b></summary>
+
+```
+src/cpu/naive        plain C++
+src/cpu/optimized    AVX2, multi-threaded, cache tiling
+src/gpu/kernels      CUDA
+src/gpu/memory       CUDA with pinned memory
+src/gpu/batch        CUDA, batch of 10
+src/scheduler        picks the CPU or the GPU
+include              shared headers
+data                 test images
+benchmark.py         runs the versions 5 times each and writes a CSV
 ```
 
-### 3. Run Individual Implementations
+Files ending in `_impl` are the same code without a `main`, for the scheduler.
 
-**Phase 1: CPU Optimization**
-```bash
-./gaussian_naive ../data/test1.png
-./gaussian_simd ../data/test1.png
-./gaussian_threaded ../data/test1.png
-./gaussian_cache_aware ../data/test1.png
-```
+</details>
 
-**Phase 2: GPU Acceleration**
-```bash
-./gaussian_gpu_kernel ../data/test1.png
-./gaussian_gpu_optimized ../data/test1.png
-./gaussian_gpu_batch ../data/test1.png
-```
+## Limits
 
-**Phase 3: Smart Scheduler**
-```bash
-./gaussian_scheduler ../data/test1.png
-```
+- **One machine, one filter, two large images.** The GPU won every time, so the image size where the CPU becomes faster is not known.
+- **The scheduler is a demo.** It measures again on every run, which takes longer than the blur itself, and it ignores other work on the GPU.
+- **AVX2 needs an image width that is a multiple of 8.** With other widths it writes past the end of its buffer.
+- **No automated tests.** The outputs were compared once, by hand.
 
-The scheduler will:
-1. Profile both CPU (multi-threaded) and GPU (CUDA kernel) paths
-2. Display timing for each implementation
-3. Automatically choose the faster device
-4. Execute and save result
+## Roadmap
 
----
+- Check every version against plain C++ automatically
+- Test sizes from 32×32 to 8K, to find where the GPU starts to win
+- Load pixels directly in the AVX2 version
+- Make the scheduler account for a busy GPU
+- Add a second filter, to see which results carry over
 
-## Repository Structure
-```
-image-processing-optimization/
-├── src/
-│   ├── cpu/
-│   │   ├── naive/
-│   │   │   └── gaussian.cpp              # Phase 1.1: Naive baseline
-│   │   └── optimized/
-│   │       ├── gaussian_simd.cpp         # Phase 1.2: AVX2 vectorization
-│   │       ├── gaussian_simd_impl.cpp    # (no main, for scheduler)
-│   │       ├── gaussian_threaded.cpp     # Phase 1.3: Multi-threading
-│   │       ├── gaussian_threaded_impl.cpp # (no main, for scheduler)
-│   │       └── gaussian_cache_aware.cpp  # Phase 1.4: Cache-aware (broken)
-│   ├── gpu/
-│   │   ├── kernels/
-│   │   │   ├── gaussian_kernel.cu        # Phase 2.1: Basic CUDA kernel
-│   │   │   └── gaussian_kernel_impl.cu   # (no main, for scheduler)
-│   │   ├── memory/
-│   │   │   └── gaussian_gpu_optimized.cu # Phase 2.2: Pinned memory + streams
-│   │   ├── batch/
-│   │   │   └── gaussian_batch.cu         # Phase 2.3: Batch pipeline
-│   │   └── utils.cu                      # GPU utilities
-│   └── scheduler/
-│       └── scheduler.cpp                 # Phase 3: Smart scheduler
-├── include/
-│   ├── filters.h                         # CPU/GPU function declarations
-│   ├── utils.h                           # Timing + image I/O utilities
-│   └── scheduler.h                       # Scheduler profiling struct
-├── data/
-│   ├── test1.png                         # 3840×2160 (4K) test image
-│   ├── test2.png                         # 3000×2000 (3K) test image
-│   └── benchmarks/
-│       └── BENCHMARKS.md                 # Detailed benchmark results
-├── CMakeLists.txt                        # Build configuration
-├── README.md                             
-├── benchmark.py                          # Python benchmarking automation
-├── LICENSE                               
-└── .gitignore                            
-```
----
+## Docs
 
-## Key Findings
+- [BENCHMARKS.md](BENCHMARKS.md): every run, how it was measured, and why older numbers were replaced
 
-1. **CPU Optimization:** SIMD and threading provide solid speedups (5-6x), but cache-aware optimizations require profile-guided tuning.
+## License
 
-2. **GPU Acceleration:** CUDA kernels dominate compute-bound tasks (100-200x speedup), with PCIe overhead amortized quickly on larger images.
-
-3. **Scheduling:** Heterogeneous workloads benefit from adaptive scheduling. Profiling real hardware > static heuristics.
-
-4. **Separable Convolution:** Already efficient on CPU (good data reuse); GPU shines due to massive parallelism and bandwidth.
-
----
-
-## Known Issues and Limitations
-
-- [#4: Threading performance regression on smaller images](https://github.com/nnviet06/image-processing-optimization/issues/4)
-  - Impact: Threading slower than SIMD on 3K images
-  - Priority: Low (larger images favor threading)
-
-- [#5: Cache-aware tiling slower than naive](https://github.com/nnviet06/image-processing-optimization/issues/5)
-  - Impact: Phase 1.4 implementation broken
-  - Reason: Separable convolution not cache-bound; tiling overhead > benefit
-  - Priority: Low (threading already optimal)
-
----
-## Future Work
-
-### Current Limitations
-
-The project demonstrates the core optimization hierarchy (scalar → SIMD → threaded → GPU), but v1 has intentional gaps that represent real systems engineering challenges:
-
-1. **Scheduler is simple:** Current Phase 3 is `if (gpu_time < cpu_time) return GPU`. This works because GPU dominates all tested workloads, but it's not a real scheduler, it's a measurement artifact.
-
-2. **No correctness validation:** Benchmark timings mean nothing if the output is wrong. There are no PSNR/MSE checks verifying SIMD and CUDA implementations match the naive baseline.
-
-3. **Limited scope:** Only one kernel (Gaussian blur), one problem size sweep (two test images), no contention or real batch scenarios.
-
----
-
-### Next Steps
-
-**High priority**
-1. **Add correctness validation** — PSNR/MSE checks comparing SIMD/CUDA outputs to naive baseline. 
-2. **Find the crossover point** — Sweep image sizes from 32×32 to 8K and find where GPU becomes faster than CPU. 
-3. **Improve scheduler logic** — Account for GPU queue depth/contention instead of just raw speed comparison.
-4. **Profiler artifact** — Run `perf stat` on CPU threaded, save output. 
-
-**Medium priority**
-- Implement another filter to show which optimizations generalize beyond separable convolution
-- Extend scheduler to handle batch contention (queue depth parameter)
+[MIT](LICENSE)
