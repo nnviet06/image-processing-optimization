@@ -14,6 +14,7 @@ EXECUTABLES = [
     "gaussian_naive",
     "gaussian_simd",
     "gaussian_threaded",
+    "gaussian_cache_aware",
     "gaussian_gpu_kernel",
     "gaussian_gpu_optimized",
     "gaussian_gpu_batch",
@@ -27,11 +28,12 @@ OUTPUT_CSV = "benchmarks_results.csv"
 def find_timing(stdout: str) -> float:
     """
     Parse timing from executable stdout.
-    Expected format: "X ms" or "avg X ms" or similar
-    Returns timing in milliseconds as float.
+    Expected format: "X ms", or "Per image: X ms" for the batch version
+    Returns milliseconds per image as float.
     """
-    # Look for pattern like "352.238 ms" or "352.24 ms"
-    match = re.search(r'(\d+\.\d+)\s*ms', stdout)
+    # The batch version prints its total first, so look for the per-image time before any other
+    number = r'(\d+(?:\.\d+)?)\s*ms'
+    match = re.search(r'Per image:\s*' + number, stdout) or re.search(number, stdout)
     if match:
         return float(match.group(1))
     raise ValueError(f"Could not parse timing from output:\n{stdout}")
