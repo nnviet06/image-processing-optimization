@@ -7,11 +7,11 @@
 Timer::Timer() {}
 
 void Timer::start() {
-    start_time = std::chrono::high_resolution_clock::now();
+    start_time = std::chrono::steady_clock::now();
 }
 
 void Timer::stop() {
-    end_time = std::chrono::high_resolution_clock::now();
+    end_time = std::chrono::steady_clock::now();
 }
 
 double Timer::elapsed_ms() const {

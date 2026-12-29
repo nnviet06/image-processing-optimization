@@ -143,9 +143,9 @@ int main(int argc, char* argv[]) {
     cv::Mat result;
 
     for (int i = 0; i < RUNS; i++) {
-        auto start = std::chrono::high_resolution_clock::now();
+        auto start = std::chrono::steady_clock::now();
         result = gaussian_gpu_kernel(src, 15, 2.0);
-        auto end = std::chrono::high_resolution_clock::now();
+        auto end = std::chrono::steady_clock::now();
         std::chrono::duration<double, std::milli> duration = end - start;
         total_ms += duration.count();
     }

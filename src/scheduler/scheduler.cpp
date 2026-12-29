@@ -29,9 +29,9 @@ ScheduleProfile profile_and_schedule(const cv::Mat& src, int kernel_size, double
     double cpu_total = 0.0;
     
     for (int i = 0; i < PROFILE_RUNS; i++) {
-        auto start = std::chrono::high_resolution_clock::now();
+        auto start = std::chrono::steady_clock::now();
         cv::Mat result = gaussian_threaded(src, kernel_size, sigma);
-        auto end = std::chrono::high_resolution_clock::now();
+        auto end = std::chrono::steady_clock::now();
         std::chrono::duration<double, std::milli> duration = end - start;
         cpu_total += duration.count();
         std::cout << "  Run " << (i+1) << ": " << duration.count() << " ms" << std::endl;
@@ -44,9 +44,9 @@ ScheduleProfile profile_and_schedule(const cv::Mat& src, int kernel_size, double
     double gpu_total = 0.0;
     
     for (int i = 0; i < PROFILE_RUNS; i++) {
-        auto start = std::chrono::high_resolution_clock::now();
+        auto start = std::chrono::steady_clock::now();
         cv::Mat result = gaussian_gpu_kernel(src, kernel_size, sigma);
-        auto end = std::chrono::high_resolution_clock::now();
+        auto end = std::chrono::steady_clock::now();
         std::chrono::duration<double, std::milli> duration = end - start;
         gpu_total += duration.count();
         std::cout << "  Run " << (i+1) << ": " << duration.count() << " ms" << std::endl;
